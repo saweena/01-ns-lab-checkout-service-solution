@@ -21,6 +21,8 @@ export interface Coupon {
   value: number; // percent (0-100) for 'percent', or cents for 'fixed'
   minSubtotalCents: Cents;
   expiresAt: string; // ISO timestamp
+  maxRedemptions?: number | null; // null/undefined = unlimited (backward compatible)
+  redeemedCount?: number; // defaults to 0
 }
 
 export interface PriceBreakdown {

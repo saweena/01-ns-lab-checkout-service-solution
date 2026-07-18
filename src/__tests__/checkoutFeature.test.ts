@@ -120,3 +120,49 @@ describe('checkout + idempotency', () => {
     expect(await available('BOOK')).toBe(8); // only the first (qty 2) reserved
   });
 });
+
+describe('checkout + coupon redemption limit', () => {
+  beforeEach(async () => {
+    await productRepo.seed([{ sku: 'BOOK', name: 'Paperback', priceCents: 1500, stock: 20 }]);
+    await orderRepo.seed([]);
+    await couponRepo.seed([
+      { code: 'CAP2', type: 'percent', value: 10, minSubtotalCents: 2000, expiresAt: '2027-01-01T00:00:00.000Z', maxRedemptions: 2 },
+    ]);
+  });
+
+  it('stops discounting once the cap is reached', async () => {
+    // qty 2 -> subtotal 3000, over the 2000 minimum -> CAP2 applies (300 off).
+    const a = await checkout({ lines: [{ sku: 'BOOK', quantity: 2 }], couponCode: 'CAP2' });
+    const b = await checkout({ lines: [{ sku: 'BOOK', quantity: 2 }], couponCode: 'CAP2' });
+    const c = await checkout({ lines: [{ sku: 'BOOK', quantity: 2 }], couponCode: 'CAP2' });
+
+    expect(a.breakdown.discountCents).toBe(300);
+    expect(b.breakdown.discountCents).toBe(300);
+    expect(c.breakdown.discountCents).toBe(0); // cap exhausted -> full price
+
+    const coupon = await couponRepo.get('CAP2');
+    expect(coupon?.redeemedCount).toBe(2);
+  });
+
+  it('does NOT re-count a redemption on an idempotent retry', async () => {
+    const first = await checkout({ lines: [{ sku: 'BOOK', quantity: 2 }], couponCode: 'CAP2', idempotencyKey: 'kr1' });
+    const retry = await checkout({ lines: [{ sku: 'BOOK', quantity: 2 }], couponCode: 'CAP2', idempotencyKey: 'kr1' });
+
+    expect(retry.id).toBe(first.id);
+    const coupon = await couponRepo.get('CAP2');
+    expect(coupon?.redeemedCount).toBe(1); // counted once, not twice
+  });
+
+  it('does not consume quota when checkout throws', async () => {
+    await productRepo.seed([
+      { sku: 'BOOK', name: 'Paperback', priceCents: 1500, stock: 10 },
+      { sku: 'RARE', name: 'Rare', priceCents: 9000, stock: 0 },
+    ]);
+    await expect(
+      checkout({ lines: [{ sku: 'BOOK', quantity: 2 }, { sku: 'RARE', quantity: 1 }], couponCode: 'CAP2' }),
+    ).rejects.toThrow(/insufficient/);
+
+    const coupon = await couponRepo.get('CAP2');
+    expect(coupon?.redeemedCount ?? 0).toBe(0); // never reached the redeem step
+  });
+});

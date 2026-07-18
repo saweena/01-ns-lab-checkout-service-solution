@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { CartLine, Order } from '../types';
 import { computeSubtotal, priceFromSubtotal } from './pricingService';
-import { discountForCoupon } from './couponService';
+import { discountForCoupon, redeemCoupon } from './couponService';
 import * as inventory from './inventoryService';
 import { orderRepo } from '../repositories/orderRepo';
 import { couponRepo } from '../repositories/couponRepo';
@@ -52,6 +52,14 @@ async function doCheckout(input: CheckoutInput): Promise<Order> {
     status: 'confirmed',
   };
   await orderRepo.put(order);
+
+  // Count the redemption only when the coupon actually applied, and only after
+  // the order persisted. This lives in doCheckout (not checkout) so an
+  // idempotent retry — which returns the original order before reaching here —
+  // never double-counts.
+  if (coupon && discount > 0) {
+    await redeemCoupon(coupon.code);
+  }
   return order;
 }
 

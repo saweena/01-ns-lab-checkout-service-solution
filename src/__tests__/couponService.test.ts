@@ -40,4 +40,19 @@ describe('discountForCoupon', () => {
     const c: Coupon = { code: 'X', type: 'fixed', value: 99999, ...base };
     expect(discountForCoupon(c, 400, NOW)).toBe(400);
   });
+
+  it('still discounts while under the redemption cap', () => {
+    const c: Coupon = { code: 'X', type: 'fixed', value: 200, ...base, maxRedemptions: 2, redeemedCount: 1 };
+    expect(discountForCoupon(c, 5000, NOW)).toBe(200);
+  });
+
+  it('returns 0 once the redemption cap is reached (fail closed)', () => {
+    const c: Coupon = { code: 'X', type: 'fixed', value: 200, ...base, maxRedemptions: 2, redeemedCount: 2 };
+    expect(discountForCoupon(c, 5000, NOW)).toBe(0);
+  });
+
+  it('treats null/undefined maxRedemptions as unlimited', () => {
+    const c: Coupon = { code: 'X', type: 'fixed', value: 200, ...base, maxRedemptions: null, redeemedCount: 999 };
+    expect(discountForCoupon(c, 5000, NOW)).toBe(200);
+  });
 });

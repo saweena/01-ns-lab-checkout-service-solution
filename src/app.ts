@@ -16,7 +16,7 @@ export async function createApp(): Promise<Express> {
   ]);
 
   await couponRepo.seed([
-    { code: 'SAVE10', type: 'percent', value: 10, minSubtotalCents: 2000, expiresAt: '2027-01-01T00:00:00.000Z' },
+    { code: 'SAVE10', type: 'percent', value: 10, minSubtotalCents: 2000, expiresAt: '2027-01-01T00:00:00.000Z', maxRedemptions: 2 },
     { code: 'WELCOME200', type: 'fixed', value: 200, minSubtotalCents: 1000, expiresAt: '2027-01-01T00:00:00.000Z' },
     { code: 'EXPIRED', type: 'percent', value: 50, minSubtotalCents: 0, expiresAt: '2020-01-01T00:00:00.000Z' },
   ]);
