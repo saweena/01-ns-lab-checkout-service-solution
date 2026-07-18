@@ -1,4 +1,4 @@
-import { computeSubtotal, taxOf, priceCart } from '../services/pricingService';
+import { computeSubtotal, taxOf, priceCart, priceFromSubtotal } from '../services/pricingService';
 import { productRepo } from '../repositories/productRepo';
 
 beforeEach(async () => {
@@ -19,6 +19,26 @@ describe('pricingService', () => {
 
   it('rejects a non-positive quantity', async () => {
     await expect(computeSubtotal([{ sku: 'BOOK', quantity: 0 }])).rejects.toThrow(/positive/);
+  });
+
+  it('rejects an unknown sku', async () => {
+    await expect(computeSubtotal([{ sku: 'NOPE', quantity: 1 }])).rejects.toThrow(/unknown sku/);
+  });
+
+  it('priceFromSubtotal defaults the discount to 0', () => {
+    expect(priceFromSubtotal(1000)).toEqual({
+      subtotalCents: 1000,
+      discountCents: 0,
+      taxCents: 70,
+      totalCents: 1070,
+    });
+  });
+
+  it('priceFromSubtotal clamps a negative discount up to 0 and an oversized one to the subtotal', () => {
+    expect(priceFromSubtotal(1000, -500).discountCents).toBe(0);
+    const over = priceFromSubtotal(1000, 9999);
+    expect(over.discountCents).toBe(1000);
+    expect(over.totalCents).toBe(0);
   });
 
   it('taxes at 7%', () => {

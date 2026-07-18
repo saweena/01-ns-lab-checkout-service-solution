@@ -65,4 +65,58 @@ describe('checkout + idempotency', () => {
     ).rejects.toThrow(/insufficient/);
     expect(await available('BOOK')).toBe(10); // rolled back
   });
+
+  it('a failed attempt can be retried with the SAME key once stock is available', async () => {
+    // The key is recorded only AFTER doCheckout succeeds. A first attempt that
+    // fails must NOT burn the key: retrying it later has to be able to succeed.
+    await productRepo.seed([
+      { sku: 'BOOK', name: 'Paperback', priceCents: 1500, stock: 10 },
+      { sku: 'RARE', name: 'Rare', priceCents: 9000, stock: 0 },
+    ]);
+    const lines = [{ sku: 'BOOK', quantity: 3 }, { sku: 'RARE', quantity: 1 }];
+
+    await expect(checkout({ lines, idempotencyKey: 'kr' })).rejects.toThrow(/insufficient/);
+    expect(await available('BOOK')).toBe(10); // rolled back, nothing consumed
+    expect((await orderRepo.all()).length).toBe(0); // key was NOT recorded
+
+    // Stock replenished -> the same key must now go through and create an order.
+    await productRepo.seed([
+      { sku: 'BOOK', name: 'Paperback', priceCents: 1500, stock: 10 },
+      { sku: 'RARE', name: 'Rare', priceCents: 9000, stock: 5 },
+    ]);
+    const order = await checkout({ lines, idempotencyKey: 'kr' });
+    expect(order.id).toBeTruthy();
+    expect(await available('BOOK')).toBe(7);
+    expect(await available('RARE')).toBe(4);
+    expect((await orderRepo.all()).length).toBe(1);
+  });
+
+  it('STRETCH: 10 concurrent same-key checkouts -> exactly one order, reserved once', async () => {
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        checkout({ lines: [{ sku: 'BOOK', quantity: 1 }], idempotencyKey: 'kN' }),
+      ),
+    );
+    const ids = new Set(results.map((o) => o.id));
+    expect(ids.size).toBe(1);
+    expect(await available('BOOK')).toBe(9); // 10 - 1, once
+    expect((await orderRepo.all()).length).toBe(1);
+  });
+
+  it('replaying a key returns the ORIGINAL order, ignoring a different payload', async () => {
+    const first = await checkout({
+      lines: [{ sku: 'BOOK', quantity: 2 }],
+      couponCode: 'SAVE10',
+      idempotencyKey: 'kp',
+    });
+    // Same key, different cart + no coupon: must echo the first order untouched.
+    const second = await checkout({
+      lines: [{ sku: 'BOOK', quantity: 5 }],
+      idempotencyKey: 'kp',
+    });
+    expect(second.id).toBe(first.id);
+    expect(second.breakdown).toEqual(first.breakdown);
+    expect(second.couponCode).toBe('SAVE10');
+    expect(await available('BOOK')).toBe(8); // only the first (qty 2) reserved
+  });
 });
