@@ -15,6 +15,11 @@ describe('discountForCoupon', () => {
     expect(discountForCoupon(c, 5000, NOW)).toBe(0);
   });
 
+  it('returns 0 for an unparseable expiresAt (fail closed)', () => {
+    const c: Coupon = { code: 'X', type: 'percent', value: 50, ...base, expiresAt: 'not-a-date' };
+    expect(discountForCoupon(c, 5000, NOW)).toBe(0);
+  });
+
   it('returns 0 below the minimum subtotal', () => {
     const c: Coupon = { code: 'X', type: 'fixed', value: 300, ...base, minSubtotalCents: 2000 };
     expect(discountForCoupon(c, 1999, NOW)).toBe(0);
