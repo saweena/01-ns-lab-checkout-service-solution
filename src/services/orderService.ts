@@ -7,6 +7,7 @@ import { orderRepo } from '../repositories/orderRepo';
 import { couponRepo } from '../repositories/couponRepo';
 import { createAsyncStore } from '../repositories/asyncStore';
 import { withLock } from '../lib/locks';
+import { Clock, systemClock } from '../lib/clock';
 
 export interface CheckoutInput {
   lines: CartLine[];
@@ -48,6 +49,7 @@ async function doCheckout(input: CheckoutInput): Promise<Order> {
     breakdown,
     couponCode: coupon?.code ?? null,
     createdAt: new Date().toISOString(),
+    status: 'confirmed',
   };
   await orderRepo.put(order);
   return order;
@@ -74,5 +76,36 @@ export async function checkout(input: CheckoutInput): Promise<Order> {
     // Record the key only AFTER success, so a failed attempt can be retried.
     await idempotencyStore.put({ key, orderId: order.id });
     return order;
+  });
+}
+
+/** Fetch an order by id, or throw `order not found` (-> 404). */
+export async function getOrder(id: string): Promise<Order> {
+  const order = await orderRepo.get(id);
+  if (!order) throw new Error('order not found');
+  return order;
+}
+
+/**
+ * Cancel an order and restock every line.
+ *
+ * Serialized per `order:${id}` so the status check-then-act is atomic: two
+ * concurrent cancels of the same order cannot both pass the guard and restock
+ * twice (the mirror of the oversell bug). The status flips to 'cancelled' only
+ * AFTER every line has been released, so a mid-way failure leaves it cancellable.
+ */
+export async function cancelOrder(id: string, clock: Clock = systemClock): Promise<Order> {
+  return withLock(`order:${id}`, async () => {
+    const order = await orderRepo.get(id);
+    if (!order) throw new Error('order not found');
+    if (order.status === 'cancelled') throw new Error('order already cancelled');
+
+    for (const line of order.lines) {
+      await inventory.release(line.sku, line.quantity);
+    }
+
+    const cancelled: Order = { ...order, status: 'cancelled', cancelledAt: clock.now().toISOString() };
+    await orderRepo.put(cancelled);
+    return cancelled;
   });
 }

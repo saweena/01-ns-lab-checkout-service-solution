@@ -30,10 +30,14 @@ export interface PriceBreakdown {
   totalCents: Cents;
 }
 
+export type OrderStatus = 'confirmed' | 'cancelled';
+
 export interface Order {
   id: string;
   lines: CartLine[];
   breakdown: PriceBreakdown;
   couponCode: string | null;
   createdAt: string;
+  status: OrderStatus; // 'confirmed' at checkout; 'cancelled' after cancelOrder
+  cancelledAt?: string | null;
 }
