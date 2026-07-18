@@ -20,14 +20,24 @@ export function taxOf(amountCents: number): number {
 }
 
 /**
+ * Build a breakdown from an already-computed subtotal. Tax is charged on
+ * (subtotal - discount); the discount is clamped so it can never exceed the
+ * subtotal. Use this when the caller already has the subtotal in hand (e.g.
+ * to resolve a coupon) and wants to avoid recomputing it.
+ */
+export function priceFromSubtotal(subtotalCents: number, discountCents = 0): PriceBreakdown {
+  const discount = Math.max(0, Math.min(discountCents, subtotalCents));
+  const taxable = subtotalCents - discount;
+  const taxCents = taxOf(taxable);
+  return { subtotalCents, discountCents: discount, taxCents, totalCents: taxable + taxCents };
+}
+
+/**
  * Price a cart. `discountCents` is supplied by the caller (Dev track will
  * wire couponService in). Tax is charged on (subtotal - discount).
  * Discount is clamped so it can never exceed the subtotal.
  */
 export async function priceCart(lines: CartLine[], discountCents = 0): Promise<PriceBreakdown> {
   const subtotalCents = await computeSubtotal(lines);
-  const discount = Math.max(0, Math.min(discountCents, subtotalCents));
-  const taxable = subtotalCents - discount;
-  const taxCents = taxOf(taxable);
-  return { subtotalCents, discountCents: discount, taxCents, totalCents: taxable + taxCents };
+  return priceFromSubtotal(subtotalCents, discountCents);
 }
